@@ -28,7 +28,9 @@ if curl --noproxy '*' -sS --max-time 1 "$upstream/health" >/dev/null 2>&1; then
     exit 1
 fi
 
-"$runtime/.venv/bin/python" -m dtocr serve +    --cpu-model "$runtime/weights" --layout-model "$runtime/layout" --layout-device cpu +    --host 127.0.0.1 --port 8080 --max-pages 10 --max-tokens 4096 &
+"$runtime/.venv/bin/python" -m dtocr serve \
+    --cpu-model "$runtime/weights" --layout-model "$runtime/layout" --layout-device cpu \
+    --host 127.0.0.1 --port 8080 --max-pages 10 --max-tokens 4096 &
 ocr_pid=$!
 cleanup() {
     kill "$ocr_pid" 2>/dev/null || true
