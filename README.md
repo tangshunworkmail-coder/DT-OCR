@@ -105,6 +105,10 @@ dtocr parse document.pdf -o output --visualize --skip-existing
 
 Open `output/document/document.md` to read the result. You can view the annotated pages in `output/document/visualization/`.
 
+## Local workbench
+
+Upload PDFs or images, compare the OCR results with the original page, and export Markdown or JSON. See the [workbench setup guide](workbench/README.md).
+
 ## Repository guide
 
 | Path | Contents |

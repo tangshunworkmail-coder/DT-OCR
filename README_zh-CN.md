@@ -105,6 +105,10 @@ dtocr parse document.pdf -o output --visualize --skip-existing
 
 打开 `output/document/document.md` 查看解析结果，逐页标注图保存在 `output/document/visualization/` 中。
 
+## 本地工作台
+
+用 Go 工作台上传 PDF 或图片，逐页对照原件并导出 Markdown 或 JSON。见[工作台启动指南](workbench/README.md)。
+
 ## 仓库内容
 
 | 路径 | 内容 |

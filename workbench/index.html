@@ -1,0 +1,125 @@
+<!-- [INPUT]: 依赖任务状态、原件地址及清洗后的逐页结果。
+     [OUTPUT]: 提供上传页、任务页和原件对照视图。
+     [POS]: Go 工作台的内嵌 HTML 模板。
+     [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md -->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if .Job}}{{.Job.Name}} · {{end}}DT-OCR 工作台</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script defer src="/assets/app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <nav class="shell topbar" aria-label="工作台导航">
+      <a href="/" class="brand"><span class="brand-mark" aria-hidden="true">文</span><span>DT-OCR 工作台</span></a>
+    </nav>
+  </header>
+
+  <main class="shell">
+    {{with .Error}}<p role="alert" class="message error">{{.}}</p>{{end}}
+    {{if .Job}}
+      <section class="document-header">
+        <a href="/" class="back">← 全部文档</a>
+        <div class="document-title">
+          <div>
+            <h1>{{.Job.Name}}</h1>
+            <p class="metadata"><span class="state {{.Job.State}}">{{.Job.Label}}</span>
+              {{if .Document}}<span>{{.Document.PageCount}} 页</span><span>{{.Document.Model}}</span>{{end}}
+            </p>
+          </div>
+          {{if .Document}}
+            <div class="actions">
+              <a class="button secondary" href="/jobs/{{.Job.ID}}/download/json">下载 JSON</a>
+              <a class="button" href="/jobs/{{.Job.ID}}/download/md">下载 Markdown ↓</a>
+            </div>
+          {{end}}
+        </div>
+      </section>
+      {{if .Job.Pending}}
+        <section class="card pending" data-job-state="{{.Job.State}}" data-status-url="/jobs/{{.Job.ID}}/status">
+          <span class="spinner" aria-hidden="true"></span>
+          <h2>{{if eq .Job.State "queued"}}正在等待识别{{else}}正在识别文档{{end}}</h2>
+          <p>识别完成后，结果会出现在此页。</p>
+          <a class="secondary-link" href="/jobs/{{.Job.ID}}">刷新状态</a>
+        </section>
+      {{else if .Job.Failure}}
+        <section class="card pending">
+          <h2>{{.Job.Label}}</h2>
+          <p>{{.Job.Failure}}</p>
+          {{if .Job.CanRetry}}<form method="post" action="/jobs/{{.Job.ID}}/retry"><button class="button">重新识别</button></form>{{end}}
+        </section>
+      {{end}}
+      {{if .Page}}
+        {{if or .Document.Metadata.BlankPages .Document.Metadata.EmptyRegions}}
+          <aside class="message warning">
+            {{with .Document.Metadata.BlankPages}}空白页 {{range $i, $id := .}}{{if $i}}、{{end}}<a href="?page={{$id}}">{{$id}}</a>{{end}}。{{end}}
+            {{with .Document.Metadata.EmptyRegions}}有 {{.}} 个区域未识别出内容。{{end}}
+          </aside>
+        {{end}}
+        {{if gt .Document.PageCount 1}}<nav class="pager" aria-label="文档分页">
+          {{if .Previous}}<a class="button secondary" href="?page={{.Previous}}">← 上一页</a>{{else}}<span class="button disabled">← 上一页</span>{{end}}
+          <span>第 <strong>{{.Page.ID}}</strong> / {{.Document.PageCount}} 页</span>
+          {{if .Next}}<a class="button secondary" href="?page={{.Next}}">下一页 →</a>{{else}}<span class="button disabled">下一页 →</span>{{end}}
+        </nav>{{end}}
+        <div class="review">
+          <section class="card panel">
+            <header class="panel-header"><h2>原件</h2><a href="/jobs/{{.Job.ID}}/original{{if eq .Job.MediaType "application/pdf"}}#page={{.Page.ID}}{{end}}" target="_blank" rel="noopener">打开原件 ↗</a></header>
+            <div class="original">
+              {{if eq .Job.MediaType "application/pdf"}}
+                <iframe title="PDF 原件第 {{.Page.ID}} 页" src="/jobs/{{.Job.ID}}/original#page={{.Page.ID}}"></iframe>
+              {{else}}
+                <img src="/jobs/{{.Job.ID}}/original" alt="{{.Job.Name}} 原件">
+              {{end}}
+            </div>
+          </section>
+          <section class="card panel">
+            <header class="panel-header"><h2>识别结果</h2><span>{{len .Page.Blocks}} 个区块</span></header>
+            <div class="result">
+              {{if .EmptyPage}}<p class="muted">这页没有可预览的识别内容。</p>{{else}}
+                <div class="prose">{{.Preview}}</div>
+                <details><summary>查看 Markdown 源文</summary><pre>{{.Page.Markdown}}</pre></details>
+              {{end}}
+            </div>
+          </section>
+        </div>
+      {{end}}
+    {{else if .Error}}
+      <p><a href="/" class="button secondary">返回工作台</a></p>
+    {{else}}
+      <section class="intro">
+        <h1>文档转 Markdown</h1>
+        <p>上传 PDF 或图片，逐页核对识别结果，导出 Markdown 或 JSON。</p>
+      </section>
+      <div class="home-grid">
+        <section class="card upload-card" aria-labelledby="upload-title">
+          <h2 id="upload-title">上传文档</h2>
+          <form method="post" action="/jobs" enctype="multipart/form-data" data-upload>
+            <label class="drop">
+              <span class="upload-icon" aria-hidden="true">↑</span>
+              <span class="file-label" data-file-label>选择文件</span>
+              <span class="muted">PDF、PNG 或 JPEG · 最大 20 MiB · 最多 30 页</span>
+              <input name="file" type="file" accept=".pdf,.png,.jpg,.jpeg" required aria-label="选择 PDF、PNG 或 JPEG 文件">
+            </label>
+            <button class="button" type="submit">开始识别 <span aria-hidden="true">→</span></button>
+          </form>
+        </section>
+        <section class="card history" aria-labelledby="history-title">
+          <div class="history-heading"><h2 id="history-title">最近文档</h2><a class="nav-link" href="/" aria-label="刷新最近文档">刷新</a></div>
+          {{if .Jobs}}
+            <ul class="jobs">
+              {{range .Jobs}}
+                <li><a href="/jobs/{{.ID}}"><span class="job-name">{{.Name}}<time datetime="{{.Created.Format "2006-01-02T15:04:05Z07:00"}}">{{.Created.Local.Format "01-02 15:04"}}</time></span><span class="state {{.State}}">{{.Label}}</span></a></li>
+              {{end}}
+            </ul>
+          {{else}}
+            <p class="empty-history">上传后，文档与识别状态会显示在这里。</p>
+          {{end}}
+        </section>
+      </div>
+    {{end}}
+  </main>
+</body>
+</html>
