@@ -1,4 +1,8 @@
-"""Bounded FIFO workers per endpoint, shared with retry tasks."""
+"""[INPUT]: OpenAI endpoint configuration or a local recognizer, and region requests.
+[OUTPUT]: Bounded region queues and completion responses for initial requests and retries.
+[POS]: Schedules recognition for the SDK and benchmark entry points.
+[PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+"""
 
 import csv
 import json
@@ -16,10 +20,14 @@ from openai import BadRequestError, DefaultHttpxClient, OpenAI
 class EndpointPool:
     _TOKENIZER_RACE_RETRIES = 3
 
-    def __init__(self, urls, concurrency, work=None, api_key=None):
-        if not urls or concurrency < 1:
+    def __init__(self, urls, concurrency, work=None, api_key=None, *, local_recognizer=None):
+        if local_recognizer is None and (not urls or concurrency < 1):
             raise ValueError("Provide at least one endpoint and a positive concurrency")
+        if local_recognizer is not None and (urls or concurrency != 1):
+            raise ValueError("A local recognizer requires one worker and no HTTP endpoints")
         self.urls = tuple(urls)
+        self.local_recognizer = local_recognizer
+        self.replicas = 1 if local_recognizer is not None else len(self.urls)
         self.api_key = api_key or "not-needed"
         self.limit = concurrency
         self.work = work
@@ -60,7 +68,7 @@ class EndpointPool:
                         )
                     )
                 )
-            self.queues = [enter(ThreadPoolExecutor(max_workers=self.limit)) for _ in self.urls]
+            self.queues = [enter(ThreadPoolExecutor(max_workers=self.limit)) for _ in range(self.replicas)]
             return self
         except BaseException:
             self.stack.close()
@@ -82,7 +90,10 @@ class EndpointPool:
         response = None
         try:
             if not 1 <= concurrent <= self.limit:
-                raise RuntimeError(f"Per-GPU concurrency violated on GPU {gpu}")
+                raise RuntimeError(f"Recognition concurrency exceeded on worker {gpu}")
+            if self.local_recognizer is not None:
+                response = self.local_recognizer.complete(**kwargs)
+                return response
             for attempt in range(self._TOKENIZER_RACE_RETRIES + 1):
                 try:
                     response = self.clients[gpu].chat.completions.create(**kwargs)

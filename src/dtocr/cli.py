@@ -1,4 +1,8 @@
-"""Command-line entry points for documents, crops and the HTTP service."""
+"""[INPUT]: Process arguments, document paths, and SDK configuration.
+[OUTPUT]: CLI entry points for parsing, readiness checks, and HTTP serving.
+[POS]: Selects a local CPU checkpoint or an OpenAI-compatible backend for the SDK.
+[PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+"""
 
 import argparse
 import sys
@@ -23,7 +27,7 @@ def parser():
     parse.add_argument(
         "--skip-existing", action="store_true", help="Skip complete results with matching hashes"
     )
-    serve = sub.add_parser("serve", help="Start the HTTP API against an existing vLLM backend")
+    serve = sub.add_parser("serve", help="Start the document HTTP API")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8080)
     serve.add_argument("--max-upload-mb", type=int, default=32)
@@ -32,7 +36,7 @@ def parser():
             "--no-page-rules", dest="page_rules", action="store_false",
             help="Skip final page-level Markdown corrections",
         )
-    check = sub.add_parser("doctor", help="Verify vLLM model IDs and load the layout model")
+    check = sub.add_parser("doctor", help="Check the recognition backend and load the layout model")
     check.add_argument("--crops-only", action="store_true")
     for cmd in (parse, serve, check):
         cmd.add_argument("--layout-model", type=Path, help="Local layout model directory")
@@ -40,11 +44,13 @@ def parser():
             "--layout-device",
             help="Layout detector device: auto (GPU if available, else CPU), gpu:0, cuda:0, or cpu",
         )
-        cmd.add_argument("--vllm-url", help="One or more comma-separated OpenAI endpoints ending in /v1")
-        cmd.add_argument("--model", help="Model ID as served by vLLM")
+        backend = cmd.add_mutually_exclusive_group()
+        backend.add_argument("--vllm-url", help="One or more comma-separated OpenAI endpoints ending in /v1")
+        backend.add_argument("--cpu-model", type=Path, help="Local DT-OCR checkpoint for Transformers on CPU")
+        cmd.add_argument("--model", help="Recognition model ID")
         cmd.add_argument(
-            "--concurrency", type=int, default=DTOCRConfig.concurrency,
-            help="Concurrent requests per endpoint (default: %(default)s)",
+            "--concurrency", type=int,
+            help=f"Concurrent regions per backend (default: {DTOCRConfig.concurrency} for HTTP, 1 for CPU)",
         )
         cmd.add_argument("--dpi", type=int, default=200)
         cmd.add_argument("--max-tokens", type=int, default=16384)
@@ -83,18 +89,22 @@ def jobs(source, output):
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
+        concurrency = args.concurrency
+        if concurrency is None:
+            concurrency = 1 if args.cpu_model is not None else DTOCRConfig.concurrency
         names = (
             "layout_model",
             "layout_device",
             "vllm_url",
+            "cpu_model",
             "model",
-            "concurrency",
             "dpi",
             "max_pages",
             "max_pixels",
         )
         cfg = DTOCRConfig(
             **{key: getattr(args, key) for key in names if getattr(args, key) is not None},
+            concurrency=concurrency,
             page_rules=getattr(args, "page_rules", True),
             generation=Generation(max_tokens=args.max_tokens, request_timeout=args.timeout),
         )
@@ -108,7 +118,8 @@ def main(argv=None):
         with DTOCR(cfg) as client:
             if args.command == "doctor":
                 client.check_ready(layout=not args.crops_only)
-                print(f"Ready: {cfg.model}, {len(cfg.urls)} endpoint(s), layout={not args.crops_only}")
+                backend = "local CPU" if cfg.cpu_model is not None else f"{cfg.replicas} endpoint(s)"
+                print(f"Ready: {cfg.model}, {backend}, layout={not args.crops_only}")
                 return 0
             failed = 0
             for source, dest in jobs(args.input, args.output):

@@ -24,3 +24,8 @@ __pycache__/
 .ruff_cache/
 .coverage
 .DS_Store
+
+# Go workbench build and data directories
+/workbench/workbench
+/workbench/workbench.exe
+/workbench/output/

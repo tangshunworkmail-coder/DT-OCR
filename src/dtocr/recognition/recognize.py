@@ -1,4 +1,8 @@
-"""Shared VLM requests, OTSL conversion and bounded correction passes."""
+"""[INPUT]: Page crops, recognition prompts, and a backend worker pool.
+[OUTPUT]: Region content with OTSL conversion and bounded correction passes.
+[POS]: Shared recognition stage for the SDK and benchmark pipeline.
+[PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+"""
 
 import base64
 import json
@@ -98,7 +102,7 @@ def recognize_regions(all_data, pool, output_dir, args, cropper, *, model, progr
     formula_futures = {}
     for task_index, task in enumerate(region_tasks):
         didx, ridx, img_path, bbox, prompt = task
-        gpu = task_index % len(pool.urls)
+        gpu = task_index % pool.replicas
         f = pool.submit(
             recognize,
             gpu,
@@ -217,7 +221,7 @@ def recognize_regions(all_data, pool, output_dir, args, cropper, *, model, progr
     futures = {}
     for task_index, task in enumerate(retry_tasks):
         didx, ridx, img_path, bbox, prompt = task
-        gpu = task_index % len(pool.urls)
+        gpu = task_index % pool.replicas
         future = pool.submit(
             recognize,
             gpu,
