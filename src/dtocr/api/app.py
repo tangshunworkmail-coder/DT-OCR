@@ -49,10 +49,12 @@ def create_app(config=None, max_upload_mb=32):
 
     @app.get("/ready")
     def ready():
-        try:
-            client.check_ready(layout=bool(cfg.layout_model))
-        except Exception as exc:
-            raise HTTPException(503, "Backend or configured layout model unavailable") from exc
+        # The local models load before serving and stay available while the worker runs.
+        if cfg.cpu_model is None:
+            try:
+                client.check_ready(layout=bool(cfg.layout_model))
+            except Exception as exc:
+                raise HTTPException(503, "Backend or configured layout model unavailable") from exc
         return {"status": "ready", "document": bool(cfg.layout_model)}
 
     @app.get("/model/info")
