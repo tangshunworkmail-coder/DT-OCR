@@ -1,4 +1,4 @@
-// [INPUT]: 依赖任务存储、DT-OCR 文档结构和内嵌界面。
+// [INPUT]: 依赖任务存储、上游限制、DT-OCR 文档结构和内嵌界面。
 // [OUTPUT]: 提供上传、状态、逐页预览、原件和导出的 HTTP 路由。
 // [POS]: 本地浏览器与工作台之间的入口。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -29,7 +29,7 @@ import (
 	"github.com/yuin/goldmark/renderer/html"
 )
 
-//go:embed index.html assets/*.css assets/*.js
+//go:embed index.html assets/*.css assets/*.js assets/favicon.png
 var webFiles embed.FS
 
 var views = template.Must(template.ParseFS(webFiles, "index.html"))
@@ -48,10 +48,12 @@ var previewPolicy = func() *bluemonday.Policy {
 
 type app struct {
 	store   *store
+	client  *ocrClient
 	uploads chan struct{}
 }
 
 type viewData struct {
+	Upstream       upstreamStatus
 	Jobs           []job
 	Job            *job
 	Document       *document
@@ -62,8 +64,8 @@ type viewData struct {
 	EmptyPage      bool
 }
 
-func newApp(s *store) *app {
-	return &app{store: s, uploads: make(chan struct{}, 2)}
+func newApp(s *store, client *ocrClient) *app {
+	return &app{store: s, client: client, uploads: make(chan struct{}, 2)}
 }
 
 func (a *app) routes(port int) http.Handler {
@@ -72,7 +74,18 @@ func (a *app) routes(port int) http.Handler {
 	if err != nil {
 		panic(err)
 	}
-	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServerFS(assets)))
+	mux.HandleFunc("GET /assets/{file}", func(w http.ResponseWriter, r *http.Request) {
+		file := r.PathValue("file")
+		info, err := fs.Stat(assets, file)
+		if err != nil || !info.Mode().IsRegular() {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFileFS(w, r, assets, file)
+	})
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, assets, "favicon.png")
+	})
 	mux.HandleFunc("GET /{$}", a.home)
 	mux.HandleFunc("POST /jobs", a.upload)
 	mux.HandleFunc("GET /jobs/{id}", a.detail)
@@ -121,7 +134,7 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	render(w, http.StatusOK, viewData{Jobs: jobs})
+	render(w, http.StatusOK, viewData{Jobs: jobs, Upstream: a.client.upstreamStatus()})
 }
 
 var fileTypes = map[string]string{
@@ -137,7 +150,9 @@ func (a *app) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxInputBytes+(64<<10))
+	limits := a.client.upstreamStatus()
+	maxBytes := limits.uploadBytes()
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+(64<<10))
 	reader, err := r.MultipartReader()
 	if err != nil {
 		render(w, http.StatusBadRequest, viewData{Error: "请选择一个 PDF、PNG 或 JPEG 文件。"})
@@ -159,20 +174,25 @@ func (a *app) upload(w http.ResponseWriter, r *http.Request) {
 		render(w, http.StatusUnsupportedMediaType, viewData{Error: "请上传 PDF、PNG 或 JPEG。"})
 		return
 	}
-	input, err := io.ReadAll(io.LimitReader(part, maxInputBytes+1))
+	input, err := io.ReadAll(io.LimitReader(part, maxBytes+1))
 	if err != nil {
 		uploadError(w, err)
 		return
 	}
-	if len(input) > maxInputBytes {
-		render(w, http.StatusRequestEntityTooLarge, viewData{Error: "文件超过 20 MiB，请拆分或压缩。"})
+	if int64(len(input)) > maxBytes {
+		render(w, http.StatusRequestEntityTooLarge, viewData{Error: limits.uploadLimitMessage()})
 		return
 	}
 	if _, err := reader.NextPart(); err != io.EOF {
 		uploadError(w, err)
 		return
 	}
-	if http.DetectContentType(input) != mediaType {
+	matchesType := http.DetectContentType(input) == mediaType
+	if mediaType == "application/pdf" {
+		const pdfHeaderWindow = 1024
+		matchesType = bytes.Contains(input[:min(len(input), pdfHeaderWindow)], []byte("%PDF-"))
+	}
+	if !matchesType {
 		render(w, http.StatusUnsupportedMediaType, viewData{Error: "文件内容与扩展名不一致，或文件为空。"})
 		return
 	}

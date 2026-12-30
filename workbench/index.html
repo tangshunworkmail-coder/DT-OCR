@@ -1,4 +1,4 @@
-<!-- [INPUT]: 依赖任务状态、原件地址及清洗后的逐页结果。
+<!-- [INPUT]: 依赖上游状态、任务状态、原件地址及清洗后的逐页结果。
      [OUTPUT]: 提供上传页、任务页和原件对照视图。
      [POS]: Go 工作台的内嵌 HTML 模板。
      [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md -->
@@ -8,6 +8,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{if .Job}}{{.Job.Name}} · {{end}}DT-OCR 工作台</title>
+  <link rel="icon" type="image/png" href="/assets/favicon.png">
   <link rel="stylesheet" href="/assets/style.css">
   <script defer src="/assets/app.js"></script>
 </head>
@@ -96,11 +97,12 @@
       <div class="home-grid">
         <section class="card upload-card" aria-labelledby="upload-title">
           <h2 id="upload-title">上传文档</h2>
+          <p class="muted">{{.Upstream.Message}}</p>
           <form method="post" action="/jobs" enctype="multipart/form-data" data-upload>
             <label class="drop">
               <span class="upload-icon" aria-hidden="true">↑</span>
               <span class="file-label" data-file-label>选择文件</span>
-              <span class="muted">PDF、PNG 或 JPEG · 最大 20 MiB · 最多 30 页</span>
+              <span class="muted">PDF、PNG 或 JPEG · 最大 {{.Upstream.UploadMiB}} MiB · 最多 {{.Upstream.MaxPages}} 页</span>
               <input name="file" type="file" accept=".pdf,.png,.jpg,.jpeg" required aria-label="选择 PDF、PNG 或 JPEG 文件">
             </label>
             <button class="button" type="submit">开始识别 <span aria-hidden="true">→</span></button>

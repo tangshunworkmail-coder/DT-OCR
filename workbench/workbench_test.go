@@ -84,7 +84,7 @@ func TestUploadRetryPreviewAndExports(t *testing.T) {
 			t.Errorf("incorrect upstream file: %s %v", handler.Filename, err)
 		}
 		if attempts.Add(1) == 1 {
-			w.WriteHeader(http.StatusServiceUnavailable)
+			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{
@@ -95,7 +95,9 @@ func TestUploadRetryPreviewAndExports(t *testing.T) {
 				{ID: 2, Width: 1400, Height: 1700, Blocks: []block{}},
 			},
 			"metadata": map[string]any{"blank_pages": []int{2}, "empty_regions": 1,
-				"key": "private-vllm-host"},
+				"key": "private-vllm-host", "url": "private-vllm-host", "version": "1.0.1",
+				"task": "document", "model": "dtocr-1.0", "dpi": 200, "page_rules": false,
+				"source_size": 42, "generation": map[string]any{"max_tokens": 512, "url": "private-vllm-host"}},
 		})
 	}))
 	defer backend.Close()
@@ -105,7 +107,7 @@ func TestUploadRetryPreviewAndExports(t *testing.T) {
 	}
 
 	s, _ := testStore(t)
-	app := newApp(s).routes(8090)
+	app := newApp(s, &ocrClient{}).routes(8090)
 	got := uploadFixture(t, app, "研报.pdf", pdfFixture)
 	if got.Code != http.StatusSeeOther {
 		t.Fatalf("upload: %d, %s", got.Code, got.Body)
@@ -165,6 +167,11 @@ func TestUploadRetryPreviewAndExports(t *testing.T) {
 		!strings.Contains(second.Body.String(), "这页没有可预览") {
 		t.Errorf("second page missing: %d", second.Code)
 	}
+	for _, query := range []string{"0", "-1", "3", "invalid"} {
+		if got := browserRequest(app, http.MethodGet, location+"?page="+query, nil, nil); got.Code != http.StatusNotFound {
+			t.Errorf("page=%s: got %d", query, got.Code)
+		}
+	}
 	original := browserRequest(app, http.MethodGet, location+"/original", map[string]string{"Range": "bytes=0-7"}, nil)
 	if original.Code != http.StatusPartialContent || original.Body.String() != "%PDF-1.4" {
 		t.Errorf("original range: %d, %s", original.Code, original.Body)
@@ -177,8 +184,15 @@ func TestUploadRetryPreviewAndExports(t *testing.T) {
 	js := browserRequest(app, http.MethodGet, location+"/download/json", nil, nil)
 	var doc document
 	if err := json.Unmarshal(js.Body.Bytes(), &doc); err != nil || doc.Source != "研报.pdf" ||
+		len(doc.Pages) != 2 || len(doc.Pages[0].Blocks) != 1 || len(doc.Pages[0].Blocks[0].BBox) != 4 ||
 		doc.Pages[0].Blocks[0].BBox[3] != 60 || strings.Contains(js.Body.String(), "private-vllm-host") {
-		t.Errorf("unexpected JSON download: %v %s", err, js.Body.String())
+		t.Fatalf("unexpected JSON download: %v %s", err, js.Body.String())
+	}
+	m := doc.Metadata
+	if m.Version != "1.0.1" || m.Task != "document" || m.Model != "dtocr-1.0" || m.DPI != 200 ||
+		m.PageRules == nil || *m.PageRules || m.SourceSize != 42 ||
+		m.Generation == nil || m.Generation.MaxTokens != 512 {
+		t.Errorf("metadata missing from export: %s", js.Body.String())
 	}
 }
 
@@ -219,7 +233,7 @@ func TestQueueAndRestartRecovery(t *testing.T) {
 
 func TestUploadBoundaries(t *testing.T) {
 	s, _ := testStore(t)
-	app := newApp(s).routes(8090)
+	app := newApp(s, &ocrClient{}).routes(8090)
 	for _, item := range []struct {
 		name, content string
 		code          int
@@ -227,7 +241,15 @@ func TestUploadBoundaries(t *testing.T) {
 		{"not-supported.txt", pdfFixture, http.StatusUnsupportedMediaType},
 		{"not-really.png", pdfFixture, http.StatusUnsupportedMediaType},
 		{"empty.pdf", "", http.StatusUnsupportedMediaType},
-		{"too-big.pdf", pdfFixture + strings.Repeat("x", maxInputBytes), http.StatusRequestEntityTooLarge},
+		{"bom.pdf", "\xef\xbb\xbf" + pdfFixture, http.StatusSeeOther},
+		{"newline.pdf", "\n" + pdfFixture, http.StatusSeeOther},
+		{"spaces.pdf", "   " + pdfFixture, http.StatusSeeOther},
+		{"last-header.pdf", strings.Repeat("x", 1024-len("%PDF-")) + pdfFixture, http.StatusSeeOther},
+		{"late-header.pdf", strings.Repeat("x", 1024-len("%PDF-")+1) + pdfFixture, http.StatusUnsupportedMediaType},
+		{"outside-window.pdf", strings.Repeat("x", 1024) + pdfFixture, http.StatusUnsupportedMediaType},
+		{"png-renamed.pdf", "\x89PNG\r\n\x1a\n", http.StatusUnsupportedMediaType},
+		{"exact.pdf", pdfFixture + strings.Repeat("x", (fallbackUploadMiB*mebibyte)-len(pdfFixture)), http.StatusSeeOther},
+		{"too-big.pdf", pdfFixture + strings.Repeat("x", (fallbackUploadMiB*mebibyte)), http.StatusRequestEntityTooLarge},
 	} {
 		if reply := uploadFixture(t, app, item.name, item.content); reply.Code != item.code {
 			t.Errorf("%s: got %d, want %d", item.name, reply.Code, item.code)
@@ -246,5 +268,52 @@ func TestUploadBoundaries(t *testing.T) {
 	app.ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden {
 		t.Errorf("cross-origin submission accepted: %d", w.Code)
+	}
+}
+
+func TestQueueFullHTTP(t *testing.T) {
+	s, _ := testStore(t)
+	app := newApp(s, &ocrClient{}).routes(8090)
+	first := uploadFixture(t, app, "first.pdf", pdfFixture)
+	if first.Code != http.StatusSeeOther {
+		t.Fatal(first.Code)
+	}
+	j, err := s.claim(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.finish(t.Context(), j.ID, failed, nil, "retry", true); err != nil {
+		t.Fatal(err)
+	}
+	for i := range queueLimit {
+		if got := uploadFixture(t, app, fmt.Sprintf("%d.pdf", i), pdfFixture); got.Code != http.StatusSeeOther {
+			t.Fatal(got.Code)
+		}
+	}
+	if got := uploadFixture(t, app, "full.pdf", pdfFixture); got.Code != http.StatusServiceUnavailable {
+		t.Errorf("queue full upload: got %d", got.Code)
+	}
+	if got := browserRequest(app, http.MethodPost, first.Header().Get("Location")+"/retry", nil, nil); got.Code != http.StatusServiceUnavailable {
+		t.Errorf("queue full retry: got %d", got.Code)
+	}
+}
+
+func TestEmbeddedAssets(t *testing.T) {
+	s, _ := testStore(t)
+	app := newApp(s, &ocrClient{}).routes(8090)
+	home := browserRequest(app, http.MethodGet, "/", nil, nil)
+	if home.Code != http.StatusOK || !strings.Contains(home.Body.String(), `rel="icon" type="image/png" href="/assets/favicon.png"`) {
+		t.Fatalf("home missing favicon: %d", home.Code)
+	}
+	for _, path := range []string{"/assets/favicon.png", "/favicon.ico"} {
+		w := browserRequest(app, http.MethodGet, path, nil, nil)
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" {
+			t.Errorf("%s: %d %v", path, w.Code, w.Header())
+		}
+	}
+	for _, path := range []string{"/assets/", "/assets/%2e", "/assets/CLAUDE.md", "/assets/main.go", "/assets/does-not-exist"} {
+		if w := browserRequest(app, http.MethodGet, path, nil, nil); w.Code != http.StatusNotFound {
+			t.Errorf("%s: got %d", path, w.Code)
+		}
 	}
 }

@@ -107,7 +107,7 @@ dtocr parse document.pdf -o output --visualize --skip-existing
 
 ## 本地工作台
 
-用 Go 工作台上传 PDF 或图片，逐页对照原件并导出 Markdown 或 JSON。见[工作台启动指南](workbench/README.md)。
+用 Go 工作台上传 PDF 或图片，逐页对照原件并导出 Markdown 或 JSON。启动识别服务后，在仓库根目录运行 `(cd workbench && go run . -data ../output/workbench)`。见[工作台启动指南](workbench/README_zh-CN.md)。
 
 ## 仓库内容
 

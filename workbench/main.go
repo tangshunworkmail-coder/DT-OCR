@@ -1,6 +1,6 @@
 // [INPUT]: 依赖运行参数、SQLite、DT-OCR 地址和内嵌页面。
 // [OUTPUT]: 提供本地工作台进程及任务 worker 生命周期。
-// [POS]: 组装 HTTP、任务和识别客户端。
+// [POS]: 组装 HTTP 服务、上游启动探测和串行任务执行。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 package main
@@ -73,7 +73,7 @@ func run(ctx context.Context, port int, base, dir string, timeout time.Duration)
 	}
 	defer listener.Close()
 	actualPort := listener.Addr().(*net.TCPAddr).Port
-	app := newApp(s)
+	app := newApp(s, client)
 	server := &http.Server{
 		Handler:           app.routes(actualPort),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -85,6 +85,7 @@ func run(ctx context.Context, port int, base, dir string, timeout time.Duration)
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
+		client.probe(workerCtx)
 		runWorker(workerCtx, s, client)
 	}()
 
@@ -99,6 +100,10 @@ func run(ctx context.Context, port int, base, dir string, timeout time.Duration)
 		cancel()
 		if err != nil {
 			server.Close()
+			if errors.Is(err, context.DeadlineExceeded) {
+				log.Print("HTTP shutdown timed out; closed remaining connections")
+				err = nil
+			}
 		}
 	}
 	stopWorker()
@@ -161,18 +166,23 @@ func runJob(ctx context.Context, s *store, client *ocrClient, j job) {
 		result = nil
 	}
 
-	for {
+	const maxSaveAttempts = 3
+	for attempt := 1; attempt <= maxSaveAttempts; attempt++ {
 		saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		err := s.finish(saveCtx, j.ID, state, result, message, canRetry)
 		cancel()
-		if err == nil {
+		if err == nil || errors.Is(err, errJobNotRunning) {
 			return
 		}
-		log.Printf("store OCR job %s: %v", j.ID, err)
+		log.Printf("store OCR job %s (attempt %d/%d): %v", j.ID, attempt, maxSaveAttempts, err)
+		if attempt == maxSaveAttempts || ctx.Err() != nil {
+			log.Printf("OCR job %s can be recovered on restart if still running", j.ID)
+			return
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(2 * time.Second):
+		case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
 		}
 	}
 }

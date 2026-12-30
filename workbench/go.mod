@@ -1,4 +1,4 @@
-module github.com/tangshunworkmail-coder/DT-OCR
+module github.com/tangshunworkmail-coder/DT-OCR/workbench
 
 go 1.25.0
 
