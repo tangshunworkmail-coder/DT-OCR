@@ -1,4 +1,8 @@
-"""Settings for user documents. Benchmark profiles keep their own pinned JSON."""
+"""[INPUT]: Environment defaults, layout device names, and the served model name.
+[OUTPUT]: Document and generation settings for local CPU and HTTP recognition.
+[POS]: Configuration shared by the CLI, SDK, and document HTTP API.
+[PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+"""
 
 import os
 from dataclasses import dataclass, field
@@ -38,12 +42,26 @@ class DTOCRConfig:
     max_pixels: int = 40_000_000
     generation: Generation = field(default_factory=Generation)
     page_rules: bool = True
+    cpu_model: Path | None = None
 
     @property
     def urls(self):
+        if self.cpu_model is not None:
+            return ()
         return tuple(v.strip().rstrip("/") for v in self.vllm_url.split(","))
 
+    @property
+    def replicas(self):
+        return 1 if self.cpu_model is not None else len(self.urls)
+
     def __post_init__(self):
+        if self.cpu_model is not None:
+            path = Path(self.cpu_model).resolve()
+            if not all((path / name).is_file() for name in ("config.json", "model.safetensors")):
+                raise ValueError("--cpu-model requires a local DT-OCR checkpoint with config and safetensors")
+            if self.concurrency != 1:
+                raise ValueError("Local CPU recognition requires --concurrency 1")
+            object.__setattr__(self, "cpu_model", path)
         for url in self.urls:
             u = urlsplit(url)
             if (

@@ -4,6 +4,24 @@
 
 在浏览器上传 PDF、PNG 或 JPEG，逐页对照原件与识别结果，下载 Markdown 和结构化 JSON。Go 工作台提供界面和任务队列，DT-OCR HTTP 服务执行文档解析。
 
+## Apple Silicon 本机 CPU
+
+准备已有的 Python 3.11、Go 1.25+ 和 uv。在仓库根目录执行以下命令。环境、安装缓存和模型均位于 `run-macos-cpu/`。模型合计约 1.87 GB，另需预留依赖和临时文件空间。
+
+~~~bash
+mkdir -p run-macos-cpu/cache/tmp
+uv venv --no-project --python 3.11 run-macos-cpu/.venv
+UV_CACHE_DIR="$PWD/run-macos-cpu/cache/uv" \
+  uv pip install --python run-macos-cpu/.venv/bin/python '.[cpu,layout,serve]'
+TMPDIR="$PWD/run-macos-cpu/cache/tmp" \
+  bash scripts/download_weights.sh run-macos-cpu/weights
+TMPDIR="$PWD/run-macos-cpu/cache/tmp" \
+  bash scripts/download_layout.sh run-macos-cpu/layout
+(cd workbench && CGO_ENABLED=0 go build -trimpath -o ../run-macos-cpu/dtocr-workbench .)
+~~~
+
+每次启动运行 `bash scripts/start_macos_cpu.sh`，打开 <http://127.0.0.1:8090>。终端按 Ctrl+C 退出。识别 API 和工作台分别监听本机 8080、8090，原件和结果存入 `output/workbench/`。启动脚本使用 CPU 串行识别，每份最多 10 页，每个区域最多生成 4096 token。
+
 ## 启动识别服务
 
 按[部署指南](../docs/deployment.md)准备 PP-DocLayoutV4 和 DT-OCR vLLM，在识别主机的仓库根目录启动 HTTP 服务。

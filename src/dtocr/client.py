@@ -1,4 +1,8 @@
-"""Reusable SDK session. One detector, one bounded queue per vLLM endpoint."""
+"""[INPUT]: SDK configuration, source documents, and recognition backends.
+[OUTPUT]: Reusable DTOCR session with readiness checks and document results.
+[POS]: Owns the layout predictor and region worker queues for the CLI and HTTP API.
+[PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+"""
 
 import json
 from dataclasses import asdict
@@ -29,7 +33,12 @@ class DTOCR:
         with self._lock:
             if self._pool is None:
                 cfg = self.config
-                pool = EndpointPool(cfg.urls, cfg.concurrency, api_key=cfg.api_key)
+                local = None
+                if cfg.cpu_model is not None:
+                    from .backend.transformers_cpu import TransformersRecognizer
+
+                    local = TransformersRecognizer(cfg.cpu_model)
+                pool = EndpointPool(cfg.urls, cfg.concurrency, api_key=cfg.api_key, local_recognizer=local)
                 self._pool = pool.__enter__()
         return self
 
@@ -68,7 +77,7 @@ class DTOCR:
             model=cfg.model,
             dpi=cfg.dpi,
             concurrency=cfg.concurrency,
-            replicas=len(cfg.urls),
+            replicas=cfg.replicas,
             generation=asdict(cfg.generation),
             layout="document" if task == "document" else None,
             layout_files=self._layout_id if task == "document" else None,
@@ -79,7 +88,12 @@ class DTOCR:
             source_mtime_ns=Path(source).stat().st_mtime_ns,
             visualize=visualize,
         )
-        meta["key"] = json.dumps([meta, cfg.urls], sort_keys=True)
+        backend = cfg.urls
+        if cfg.cpu_model is not None:
+            weights = (cfg.cpu_model / "model.safetensors").stat()
+            backend = ("transformers-cpu", weights.st_dev, weights.st_ino, weights.st_size, weights.st_mtime_ns)
+            meta["recognition_backend"] = "transformers-cpu"
+        meta["key"] = json.dumps([meta, backend], sort_keys=True)
         return meta
 
     def complete(self, source, target, *, task="document", visualize=False):

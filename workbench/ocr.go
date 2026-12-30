@@ -57,15 +57,16 @@ type block struct {
 }
 
 type documentMetadata struct {
-	BlankPages   []int                 `json:"blank_pages"`
-	EmptyRegions int                   `json:"empty_regions"`
-	Version      string                `json:"version,omitempty"`
-	Task         string                `json:"task,omitempty"`
-	Model        string                `json:"model,omitempty"`
-	DPI          int                   `json:"dpi,omitempty"`
-	PageRules    *bool                 `json:"page_rules,omitempty"`
-	SourceSize   int64                 `json:"source_size,omitempty"`
-	Generation   *generationParameters `json:"generation,omitempty"`
+	BlankPages         []int                 `json:"blank_pages"`
+	EmptyRegions       int                   `json:"empty_regions"`
+	Version            string                `json:"version,omitempty"`
+	Task               string                `json:"task,omitempty"`
+	Model              string                `json:"model,omitempty"`
+	RecognitionBackend string                `json:"recognition_backend,omitempty"`
+	DPI                int                   `json:"dpi,omitempty"`
+	PageRules          *bool                 `json:"page_rules,omitempty"`
+	SourceSize         int64                 `json:"source_size,omitempty"`
+	Generation         *generationParameters `json:"generation,omitempty"`
 }
 
 type generationParameters struct {

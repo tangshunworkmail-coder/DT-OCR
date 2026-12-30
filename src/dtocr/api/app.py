@@ -1,4 +1,8 @@
-"""Stateless document API. The service owner selects backends and model paths."""
+"""[INPUT]: Multipart document uploads and SDK configuration.
+[OUTPUT]: FastAPI app with JSON parsing results, readiness, and model info.
+[POS]: HTTP boundary for the Go workbench and other document API clients.
+[PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+"""
 
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -24,6 +28,8 @@ def create_app(config=None, max_upload_mb=32):
     @asynccontextmanager
     async def lifespan(app):
         with client:
+            if cfg.cpu_model is not None:
+                client.check_ready(layout=bool(cfg.layout_model))
             yield
 
     app = FastAPI(title="DT-OCR", version=__version__, lifespan=lifespan)
@@ -54,7 +60,7 @@ def create_app(config=None, max_upload_mb=32):
         return {
             "model": cfg.model,
             "version": __version__,
-            "replicas": len(cfg.urls),
+            "replicas": cfg.replicas,
             "concurrency": cfg.concurrency,
             "layout": "document" if cfg.layout_model else None,
             "layout_device": cfg.layout_device if cfg.layout_model else None,

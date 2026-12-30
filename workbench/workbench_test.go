@@ -96,7 +96,8 @@ func TestUploadRetryPreviewAndExports(t *testing.T) {
 			},
 			"metadata": map[string]any{"blank_pages": []int{2}, "empty_regions": 1,
 				"key": "private-vllm-host", "url": "private-vllm-host", "version": "1.0.1",
-				"task": "document", "model": "dtocr-1.0", "dpi": 200, "page_rules": false,
+				"task": "document", "model": "dtocr-1.0", "recognition_backend": "transformers-cpu",
+				"dpi": 200, "page_rules": false,
 				"source_size": 42, "generation": map[string]any{"max_tokens": 512, "url": "private-vllm-host"}},
 		})
 	}))
@@ -190,7 +191,7 @@ func TestUploadRetryPreviewAndExports(t *testing.T) {
 	}
 	m := doc.Metadata
 	if m.Version != "1.0.1" || m.Task != "document" || m.Model != "dtocr-1.0" || m.DPI != 200 ||
-		m.PageRules == nil || *m.PageRules || m.SourceSize != 42 ||
+		m.RecognitionBackend != "transformers-cpu" || m.PageRules == nil || *m.PageRules || m.SourceSize != 42 ||
 		m.Generation == nil || m.Generation.MaxTokens != 512 {
 		t.Errorf("metadata missing from export: %s", js.Body.String())
 	}
