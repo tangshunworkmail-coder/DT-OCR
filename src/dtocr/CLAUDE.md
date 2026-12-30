@@ -7,7 +7,7 @@ members:
   cli.py: 解析、检查与 HTTP 服务入口，选择 CPU 权重或 HTTP 后端。
   client.py: SDK 会话，持有版面预测器与识别队列。
   config.py: 文档限制、生成参数与后端配置。
-  pipeline.py: 版面、裁剪、识别及 Markdown 组装。
+  pipeline.py: 版面、裁剪与 Markdown 组装，报告 CPU 区块识别进度。
   schema.py: 文档、页与区块的持久化结构。
   api/: 上传、文档解析与就绪探测的 HTTP 边界。
   backend/: 识别请求调度、vLLM 进程与 CPU 识别。

@@ -20,7 +20,7 @@ TMPDIR="$PWD/run-macos-cpu/cache/tmp" \
 (cd workbench && CGO_ENABLED=0 go build -trimpath -o ../run-macos-cpu/dtocr-workbench .)
 ~~~
 
-每次启动运行 `bash scripts/start_macos_cpu.sh`，打开 <http://127.0.0.1:8090>。终端按 Ctrl+C 退出。识别 API 和工作台分别监听本机 8080、8090，原件和结果存入 `output/workbench/`。启动脚本使用 CPU 串行识别，每份最多 10 页，每个区域最多生成 4096 token。
+每次启动运行 `bash scripts/start_macos_cpu.sh`，打开 <http://127.0.0.1:8090>。终端按 Ctrl+C 退出。识别 API 和工作台分别监听本机 8080、8090，原件和结果存入 `output/workbench/`。启动脚本默认以单线程执行 CPU 区域推理，每份最多 10 页，每个区域最多生成 4096 token。终端显示每批区块的进度，密集长图的耗时取决于识别区块数和输出长度。
 
 ## 启动识别服务
 

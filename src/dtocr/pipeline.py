@@ -1,4 +1,8 @@
-"""Page adapters around the same region prompts, retries and merge used for evaluation."""
+"""[INPUT]: Rendered pages, layout settings, and a region recognition pool.
+[OUTPUT]: Parsed pages and terminal progress for local CPU recognition.
+[POS]: Shared page adapter for layout, recognition, retries, and Markdown assembly.
+[PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+"""
 
 import os
 from pathlib import Path
@@ -106,7 +110,10 @@ class Pipeline:
             )
             for row in inputs
         ]
-        recognize_regions(pages, pool, None, self.config.generation, cropper, model=self.config.model)
+        recognize_regions(
+            pages, pool, None, self.config.generation, cropper, model=self.config.model,
+            progress=self.config.cpu_model is not None,
+        )
         return [
             page_result(i, data, page_rules=self.config.page_rules)
             for i, data in enumerate(pages, start)

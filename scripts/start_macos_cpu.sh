@@ -20,7 +20,8 @@ export HF_HOME="$runtime/cache/huggingface"
 export PADDLE_PDX_CACHE_HOME="$runtime/cache/paddlex"
 export PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True
 export HF_HUB_OFFLINE=1
-export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
+# Serial decoding on Apple Silicon is faster without OpenMP worker synchronization.
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 
 upstream=http://127.0.0.1:8080
 if curl --noproxy '*' -sS --max-time 1 "$upstream/health" >/dev/null 2>&1; then
